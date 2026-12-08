@@ -50,14 +50,17 @@
     "collectionSeparateFromProductionApproval": true,
     "automaticNewPaidAPI": false,
     "rawVoiceToGitHub": false,
-    "credentialsToGitHub": false
+    "credentialsToGitHub": false,
+    "legacyHoldStatusPrefix": "HOLD_INDEPENDENT_VOICE_REVIEW_",
+    "blockHeldLegacyPromotion": true
   },
   "runtime": {
     "localLookupAndQueue": "TESTED_FIXTURE",
-    "existingBoundHandler": "NOT_VERIFIED",
+    "existingBoundHandler": "SOURCE_READBACK_MATCH; LIVE_INVOCATION_NOT_VERIFIED",
     "mcpConsumerAck": "NOT_VERIFIED",
-    "providerAdapter": "NOT_VERIFIED",
+    "providerAdapter": "MANUAL_DISCOVERY_RECEIPT_VERIFIED; HTTP_502; DOWNLOAD_AND_WAKE_PENDING",
     "installNewTrigger": false,
-    "productionAllowed": false
+    "productionAllowed": false,
+    "legacyPromotionGuard": "LOCAL_CANDIDATE_X2_FIXTURE_PASS; NOT_DEPLOYED"
   }
 }
