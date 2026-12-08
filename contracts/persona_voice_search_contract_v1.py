@@ -20,7 +20,7 @@ def lookup(index,query,locale=None,age=None,gender=None,limit=10):
         if age and norm(r.get("age_band",""))!=norm(age):continue
         if gender and norm(r.get("gender",""))!=norm(gender):continue
         fields=[r["persona_id"],r.get("summary",""),r.get("memo",""),*r.get("keywords",[])]
-        hay=norm(" ".join(map(str,fields)))
+        hay=set(tokens(" ".join(map(str,fields))))
         if not all(t in hay for t in ts):continue
         score=100 if norm(query)==norm(r["persona_id"]) else len(ts)
         found.append((score,r["persona_id"],r))
