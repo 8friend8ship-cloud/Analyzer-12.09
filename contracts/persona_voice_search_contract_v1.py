@@ -4,7 +4,7 @@ Local input: authorized VoicePack JSON index; never commit raw audio, credential
 speaker mappings, private paths or private storyboard records to GitHub.
 Existing scheduler owns invocation. No new timer, network or paid API here.
 """
-import argparse, hashlib, json, pathlib, sqlite3, time, re, unicodedata
+import argparse, hashlib, json, pathlib, sqlite3, time, re, unicodedata, contextlib
 
 ALIASES={"한국어":"ko-kr","여성":"female","여자":"female","남성":"male","남자":"male","인테리어":"interior_designer","밝은":"bright_clear","따뜻한":"warm_soft","차분한":"low_calm","노년":"65-74"}
 def norm(s):
@@ -31,7 +31,7 @@ def enqueue(db,requirements):
     if not req.get("locale") or not req.get("purpose"):raise ValueError("locale and purpose required")
     payload=json.dumps(req,sort_keys=True,ensure_ascii=False,separators=(",",":"))
     key=hashlib.sha256(payload.encode()).hexdigest()
-    with sqlite3.connect(db,timeout=10) as conn:
+    with contextlib.closing(sqlite3.connect(db,timeout=10)) as conn, conn:
         conn.execute("CREATE TABLE IF NOT EXISTS collection_demand (id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL)")
         cur=conn.execute("INSERT OR IGNORE INTO collection_demand VALUES (?,?,?,?)",(key,payload,"PENDING_SOURCE_LOOKUP",int(time.time())))
         created=cur.rowcount==1
@@ -47,7 +47,7 @@ def request(index,db,requirements):
 def due(db,limit=20):
     """Existing wake reads bounded pending requests; provider adapter must claim and ACK separately."""
     if not pathlib.Path(db).exists():return []
-    with sqlite3.connect(db,timeout=10) as c:
+    with contextlib.closing(sqlite3.connect(db,timeout=10)) as c:
         return [{"request_id":i,"requirements":json.loads(p)} for i,p in c.execute("SELECT id,payload FROM collection_demand WHERE status='PENDING_SOURCE_LOOKUP' ORDER BY created,id LIMIT ?",(min(max(int(limit),1),20),))]
 def main():
     p=argparse.ArgumentParser();p.add_argument("index");p.add_argument("db");p.add_argument("action",choices=["search","request","due"]);p.add_argument("value",nargs="?",default="");a=p.parse_args()
