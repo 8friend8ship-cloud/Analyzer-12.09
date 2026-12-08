@@ -56,11 +56,11 @@
   },
   "runtime": {
     "localLookupAndQueue": "TESTED_FIXTURE",
-    "existingBoundHandler": "SOURCE_READBACK_MATCH; LIVE_INVOCATION_NOT_VERIFIED",
+    "existingBoundHandler": "BOUND_HEAD_SOURCE_READBACK_PASS; LIVE_INVOCATION_NOT_VERIFIED",
     "mcpConsumerAck": "NOT_VERIFIED",
     "providerAdapter": "MANUAL_DISCOVERY_RECEIPT_VERIFIED; HTTP_502; DOWNLOAD_AND_WAKE_PENDING",
     "installNewTrigger": false,
     "productionAllowed": false,
-    "legacyPromotionGuard": "LOCAL_CANDIDATE_X2_FIXTURE_PASS; NOT_DEPLOYED"
+    "legacyPromotionGuard": "BOUND_HEAD_PATCH_READBACK_PASS; LIVE_INVOCATION_NOT_VERIFIED"
   }
 }
