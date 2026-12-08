@@ -1,0 +1,66 @@
+{
+  "contractId": "PERSONA_LEARNING_10M_V1",
+  "extension": "VOICE_SOURCE_SEARCH_ROUTING_V1",
+  "parent": "contracts/persona-orchestration-v1.json",
+  "existingPackIds": [
+    "VOICE_PACK",
+    "PERSONA_VOICE_PACK_V1"
+  ],
+  "consumers": [
+    "DATA_MCP",
+    "JOHNSON_PACK"
+  ],
+  "indexFields": [
+    "persona_id",
+    "locale",
+    "age_band",
+    "gender",
+    "role",
+    "voice_style",
+    "summary",
+    "keywords",
+    "memo",
+    "source_ref",
+    "voice_binding"
+  ],
+  "functions": {
+    "lookup": {
+      "mode": "read_only_metadata_first",
+      "limit": 10
+    },
+    "request": {
+      "event": "persona.voice.source.missing",
+      "idempotency": "SHA256(normalized locale, age_band, gender, voice_style, purpose)",
+      "reuse": "APPROVED_DISTINCT plus source/rights/independent review receipt",
+      "otherwise": "PENDING_SOURCE_LOOKUP"
+    },
+    "due": {
+      "handler": "runPersonaLearningCycle10mIfDue_",
+      "mode": "existing 5m wake with 10m due guard",
+      "batchLimit": 20,
+      "providerClaimAck": "REQUIRED_BEFORE_RUNTIME_ENABLE"
+    }
+  },
+  "acquisition": {
+    "reuseExistingBeforeDownload": true,
+    "sourceManifestAndLicense": true,
+    "diskAndQuotaPreflight": true,
+    "exactAudioHashAndNormalizedPCM": true,
+    "sourceGroupsAndIndependentVoiceQA": true,
+    "collectionSeparateFromProductionApproval": true,
+    "automaticNewPaidAPI": false,
+    "rawVoiceToGitHub": false,
+    "credentialsToGitHub": false,
+    "legacyHoldStatusPrefix": "HOLD_INDEPENDENT_VOICE_REVIEW_",
+    "blockHeldLegacyPromotion": true
+  },
+  "runtime": {
+    "localLookupAndQueue": "TESTED_FIXTURE",
+    "existingBoundHandler": "BOUND_HEAD_SOURCE_READBACK_PASS; LIVE_INVOCATION_NOT_VERIFIED",
+    "mcpConsumerAck": "NOT_VERIFIED",
+    "providerAdapter": "MANUAL_DISCOVERY_RECEIPT_VERIFIED; HTTP_502; DOWNLOAD_AND_WAKE_PENDING",
+    "installNewTrigger": false,
+    "productionAllowed": false,
+    "legacyPromotionGuard": "BOUND_HEAD_PATCH_READBACK_PASS; LIVE_INVOCATION_NOT_VERIFIED"
+  }
+}
