@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 from central_skp_seed_builder import component_seed_rows
 from central_skp_vff_geometry_crosscheck import IDENTITY_13, _transform, _matmul
 
@@ -27,5 +27,32 @@ class Regression(unittest.TestCase):
                 self.assertFalse(e["standalone_furniture_quantity_verified"])
                 self.assertNotIn("quantity=None",row["seed_text"])
                 self.assertEqual(e["world_occurrence_bounds"],[])
+
+class WorldBinding(unittest.TestCase):
+    def test_world_provenance_and_worker_contract(self):
+        import pathlib, tempfile
+        from unittest.mock import patch
+        from central_skp_seed_builder import bind_world_dimensions, file_sha256
+        b={"min":[0,0,0],"max":[10,20,30],"width":10,"depth":20,"height":30}
+        with tempfile.TemporaryDirectory() as tmp:
+            source=pathlib.Path(tmp)/"fixture.skp"
+            source.write_bytes(b"fixture")
+            h=file_sha256(source)
+            m={"model":{"path":str(source),"file_size":7,"bounds_mm":b},"qa":{"geometry_crosscheck":{"pass":True}},"components":[{"definition_name":"x","persistent_id":7,"used_instance_count":1}]}
+            e={"missing_definition_refs":{},"recursive_guard_hits":0,"world_bounds_mm":b,"world_occurrences":[{"name":"x","definition_id":7,"path":[0],"bounds_mm":b}],"effective_instance_total":1,"canonical_sha256":"fixture"}
+            def bundle(): return {"seeds":component_seed_rows("model",m)}
+            with patch("central_skp_vff_geometry_crosscheck.parse_skp",return_value=e):
+                result=bind_world_dimensions(bundle(),m,source,h)
+                self.assertEqual(result["world_dimension_qa"]["component_occurrences"],1)
+                self.assertEqual(result["world_dimension_qa"]["collision_qa"],"PENDING")
+                self.assertEqual(result["seeds"][0]["feature_json"]["dimension_evidence"]["world_occurrence_bounds"],e["world_occurrences"])
+                with self.assertRaisesRegex(ValueError,"HOLD_SOURCE_IDENTITY"):
+                    bind_world_dimensions(bundle(),m,source,"0"*64)
+                m["components"][0]["persistent_id"]=8
+                with self.assertRaisesRegex(ValueError,"HOLD_COMPONENT_IDENTITY_OR_COUNT"):
+                    bind_world_dimensions(bundle(),m,source,h)
+        worker=(pathlib.Path(__file__).resolve().parents[1]/"scripts/central_sketchup_nightly_worker.ps1").read_text(encoding="utf-8-sig")
+        for token in ("$attemptId=[Guid]::NewGuid()", "SOURCE_CHANGED_DURING_EXPORT", "--source-skp $item.path --source-sha256 $sourceSha", "SEED_BUILDER_EXIT_FAIL", "SEED_BUILDER_WORLD_QA_FAIL", "input_hash=$sourceSha;inventory_key=$item.key"):
+            self.assertIn(token,worker)
 
 if __name__=="__main__": unittest.main()

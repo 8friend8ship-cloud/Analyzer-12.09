@@ -10,12 +10,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
+import tempfile
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-VERSION = "CENTRAL_SKP_SEED_BUILDER_V1_1_20261213"
+VERSION = "CENTRAL_SKP_SEED_BUILDER_V1_2_20261213"
 
 ROOM_HINTS = {
     "주방": "KITCHEN",
@@ -274,6 +276,73 @@ def output_templates() -> List[Dict[str, Any]]:
     ]
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def bind_world_dimensions(bundle, manifest, source_skp, expected_sha256):
+    from central_skp_vff_geometry_crosscheck import parse_skp
+    model = manifest.get("model", {})
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise ValueError("HOLD_SOURCE_HASH_FORMAT")
+    if (source_skp.suffix.lower() != ".skp" or
+            Path(model.get("path", "")).resolve() != source_skp.resolve() or
+            model.get("file_size") != source_skp.stat().st_size or
+            file_sha256(source_skp) != expected_sha256):
+        raise ValueError("HOLD_SOURCE_IDENTITY")
+    if manifest.get("qa", {}).get("geometry_crosscheck", {}).get("pass") is not True:
+        raise ValueError("HOLD_NATIVE_GEOMETRY_QA")
+    with tempfile.TemporaryDirectory(prefix="skp_world_") as temp:
+        evidence = parse_skp(source_skp, Path(temp))
+    if file_sha256(source_skp) != expected_sha256:
+        raise ValueError("HOLD_SOURCE_CHANGED")
+    if evidence["missing_definition_refs"] or evidence["recursive_guard_hits"]:
+        raise ValueError("HOLD_INCOMPLETE_TRAVERSAL")
+    native = model["bounds_mm"]
+    actual = evidence["world_bounds_mm"]
+    def coordinates(b):
+        return [*b["min"], *b["max"], b["width"], b["depth"], b["height"]]
+    x,y = coordinates(native),coordinates(actual)
+    if len(x)!=9 or len(y)!=9 or any(not math.isfinite(a) or not math.isfinite(b) or abs(a-b)>0.5 for a,b in zip(x,y)):
+        raise ValueError("HOLD_WORLD_BOUNDS_MISMATCH")
+    paths = [tuple(o["path"]) for o in evidence["world_occurrences"]]
+    if len(paths)!=len(set(paths)) or len(paths)!=evidence["effective_instance_total"]:
+        raise ValueError("HOLD_OCCURRENCE_COVERAGE")
+    changes=[]
+    for seed in bundle["seeds"]:
+        if seed["seed_type"]!="FURNITURE_COMPONENT":
+            continue
+        f=seed["feature_json"]
+        d=f["dimension_evidence"]
+        name=f["definition_name"]
+        pid=f.get("persistent_id")
+        hits=[o for o in evidence["world_occurrences"] if o["name"]==name or o["definition_id"]==pid]
+        if (type(d["quantity_used"]) is not int or len(hits)!=d["quantity_used"] or
+            any(o["name"]!=name or o["definition_id"]!=pid for o in hits)):
+            raise ValueError("HOLD_COMPONENT_IDENTITY_OR_COUNT:"+name)
+        for o in hits:
+            b=o["bounds_mm"]
+            if any(not math.isfinite(v) for v in coordinates(b)) or any(b["max"][i]<b["min"][i] for i in range(3)):
+                raise ValueError("HOLD_INVALID_OCCURRENCE_BOUNDS")
+        changes.append((seed,d,hits))
+    if len({seed["seed_id"] for seed,_,_ in changes})!=len(changes):
+        raise ValueError("HOLD_DUPLICATE_SEED_ID")
+    for seed,d,hits in changes:
+        d.update(world_occurrence_bounds=hits,
+                 world_occurrence_status="VERIFIED_VFF_WORLD_AABB" if hits else "VERIFIED_UNUSED_DEFINITION",
+                 source_sha256=expected_sha256,
+                 canonical_sha256=evidence["canonical_sha256"])
+    bundle["world_dimension_qa"]={"status":"VERIFIED_WORLD_AABB_ONLY",
+        "source_sha256":expected_sha256,"canonical_sha256":evidence["canonical_sha256"],
+        "component_definitions":len(changes),"component_occurrences":sum(len(h) for _,_,h in changes),
+        "all_hierarchy_occurrences":len(paths),"collision_qa":"PENDING","rights_qa":"PENDING"}
+    return bundle
+
+
 def build(manifest: Dict[str, Any], source_path: Path) -> Dict[str, Any]:
     qa = verify_manifest(manifest)
     model = manifest.get("model") or {}
@@ -323,11 +392,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("manifest", type=Path)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--source-skp", type=Path)
+    ap.add_argument("--source-sha256")
     args = ap.parse_args()
+    if bool(args.source_skp) != bool(args.source_sha256):
+        ap.error("source-skp and source-sha256 must be supplied together")
 
     manifest = load_json(args.manifest)
     out_dir = args.out or args.manifest.parent
     bundle = build(manifest, args.manifest)
+    if args.source_skp:
+        bundle = bind_world_dimensions(bundle, manifest, args.source_skp, args.source_sha256)
 
     dump_json(out_dir / "seed_bundle.json", bundle)
     dump_json(out_dir / "prompt_bundle.json", bundle["prompt_bundle"])
@@ -347,6 +422,7 @@ def main() -> int:
         "seed_count": len(bundle["seeds"]),
         "files": ["seed_bundle.json", "prompt_bundle.json", "template_payload.json"],
         "qa": bundle["manifest_qa"],
+        "world_dimension_qa": bundle.get("world_dimension_qa"),
         "created_at": bundle["created_at"],
     }
     dump_json(out_dir / "seed_builder_receipt.json", receipt)
