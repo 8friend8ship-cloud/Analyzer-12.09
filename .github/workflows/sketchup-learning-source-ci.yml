@@ -6,6 +6,8 @@ on:
     paths:
       - 'sketchup/**'
       - 'python/central_skp_seed_builder.py'
+      - 'python/central_skp_vff_geometry_crosscheck.py'
+      - 'python/test_central_skp_dimension_regression.py'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -13,6 +15,8 @@ on:
     paths:
       - 'sketchup/**'
       - 'python/central_skp_seed_builder.py'
+      - 'python/central_skp_vff_geometry_crosscheck.py'
+      - 'python/test_central_skp_dimension_regression.py'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -31,7 +35,10 @@ jobs:
         run: ruby -c sketchup/ruby/central_skp_manifest_exporter.rb
 
       - name: Python syntax check
-        run: python -m py_compile python/central_skp_seed_builder.py
+        run: python -m py_compile python/central_skp_seed_builder.py python/central_skp_vff_geometry_crosscheck.py
+
+      - name: Python dimension and count regression
+        run: python python/test_central_skp_dimension_regression.py
 
       - name: Python deterministic smoke test
         shell: bash
@@ -92,7 +99,13 @@ jobs:
           grep -q 'SKP_LOCAL_TASK_V1' "$orch"
           grep -q 'SKP_LOCAL_RESULT_RECEIPT_V1' "$orch"
           grep -q 'runCentralSketchupLearningOrchestratorFromFactory' "$sched"
-          grep -Eq 'CONTENTOS_UNIFIED_SCHEDULER_V2[0-9]_SKETCHUP_.*20260903' "$sched"
+          # Validate current logical wiring, not the historical release label.
+          grep -Eq 'CONTENTOS_UNIFIED_SCHEDULER_V[0-9]+_[A-Z0-9_]+_[0-9]{8}' "$sched"
+          grep -Fq "out.stages.sketchupLearning = runOptionalContentOsStage_('runCentralSketchupLearningOrchestratorFromFactory')" "$sched"
+          grep -Fq "out.stages.sketchupReceiptIngest = runOptionalContentOsStage_('consumeCentralSketchupLearningReceiptsFromFactory')" "$sched"
+          grep -Fq "typeof runCentralSketchupLearningOrchestratorFromFactory === 'function') return runCentralSketchupLearningOrchestratorFromFactory()" "$sched"
+          grep -Fq "typeof consumeCentralSketchupLearningReceiptsFromFactory === 'function') return consumeCentralSketchupLearningReceiptsFromFactory()" "$sched"
+          grep -Fq 'duplicateSketchupLearning === 0' "$sched"
           if grep -Eq 'ScriptApp\.newTrigger|newTrigger\(' "$orch"; then
             echo 'Dedicated physical trigger creation is forbidden in SketchUp orchestrator' >&2
             exit 1

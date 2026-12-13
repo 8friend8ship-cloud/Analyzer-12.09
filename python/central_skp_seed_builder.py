@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-VERSION = "CENTRAL_SKP_SEED_BUILDER_V1_20260903"
+VERSION = "CENTRAL_SKP_SEED_BUILDER_V1_1_20261213"
 
 ROOM_HINTS = {
     "주방": "KITCHEN",
@@ -115,13 +115,40 @@ def component_seed_rows(model_id: str, manifest: Dict[str, Any]) -> List[Dict[st
     rows = []
     for comp in manifest.get("components", []):
         name = comp.get("definition_name") or "UNNAMED_COMPONENT"
+        # Native V2 counts used instances; V1 instance_count is legacy only.
+        native_count = comp.get("used_instance_count")
+        traversal_count = comp.get("traversal_effective_occurrence_count")
+        if type(native_count) is int and native_count >= 0:
+            used_count = native_count
+            count_status = "NATIVE_USED_COUNT"
+            if traversal_count is not None and (type(traversal_count) is not int or traversal_count != used_count):
+                used_count = None
+                count_status = "HOLD_COUNT_MISMATCH"
+        elif "used_instance_count" in comp:
+            used_count = None
+            count_status = "HOLD_INVALID_NATIVE_COUNT"
+        else:
+            used_count = None
+            count_status = "LEGACY_COUNT_NOT_VERIFIED"
+        feature = {**comp, "dimension_evidence": {
+            "definition_bounds_role": "LOCAL_DEFINITION_ONLY",
+            "quantity_used": used_count,
+            "count_status": count_status,
+            "placement_status": ("UNUSED_DEFINITION" if used_count == 0 else
+                                 "PLACED_HIERARCHY_COMPONENT" if used_count is not None else "HOLD_COUNT_UNVERIFIED"),
+            "world_occurrence_bounds": [],
+            "world_occurrence_status": "PENDING_INDEPENDENT_GEOMETRY_QA",
+            "standalone_furniture_quantity_verified": False,
+        }}
         rows.append(
             {
                 "seed_id": stable_id("SEED_SKP_COMPONENT", model_id, name),
                 "seed_type": "FURNITURE_COMPONENT",
                 "topic_id": name,
-                "seed_text": f"SketchUp component {name}; quantity={comp.get('instance_count')}; bounds_mm={comp.get('bounds_mm')}",
-                "feature_json": comp,
+                "seed_text": (f"SketchUp component {name}; used_occurrences={used_count if used_count is not None else 'UNVERIFIED'}; "
+                              f"definition_bounds_mm={comp.get('bounds_mm')}; {count_status}; "
+                              "local definition only; do not count nested components as standalone furniture"),
+                "feature_json": feature,
                 "qa_status": "CONTENT_EXTRACTED_DIMENSION_QA_PENDING",
             }
         )
