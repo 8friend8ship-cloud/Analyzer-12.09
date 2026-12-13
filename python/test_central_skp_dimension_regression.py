@@ -55,4 +55,14 @@ class WorldBinding(unittest.TestCase):
         for token in ("$attemptId=[Guid]::NewGuid()", "SOURCE_CHANGED_DURING_EXPORT", "--source-skp $item.path --source-sha256 $sourceSha", "SEED_BUILDER_EXIT_FAIL", "SEED_BUILDER_WORLD_QA_FAIL", "input_hash=$sourceSha;inventory_key=$item.key"):
             self.assertIn(token,worker)
 
+class PendingGate(unittest.TestCase):
+    def test_pending_worker_never_publishes_or_completes(self):
+        from pathlib import Path
+        worker=(Path(__file__).resolve().parents[1]/"scripts/central_sketchup_nightly_worker.ps1").read_text(encoding="utf-8-sig")
+        tail=worker.split("# Native geometry is only a staging result",1)[1]
+        for token in ("final_qa_pass=$false", "drive_readback_x2=$false", "consumer_ack=$false", "central_seed_promoted=0", "local_qa_pending_receipt.json", "[IO.FileMode]::CreateNew"):
+            self.assertIn(token,tail)
+        for token in ("final_qa_pass=$true", "Copy-Item", "Add-Content -Path $DoneFile", "$ReceiptStage"):
+            self.assertNotIn(token,tail)
+
 if __name__=="__main__": unittest.main()
