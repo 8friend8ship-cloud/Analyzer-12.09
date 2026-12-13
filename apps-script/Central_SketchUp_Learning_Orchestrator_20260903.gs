@@ -264,8 +264,9 @@ function consumeCentralSketchupLearningReceiptsFromFactory(forceRun) {
         inputHash:receipt.input_hash || '',
         outputHash:receipt.output_hash || '',
         retryCount:Number(receipt.retry_count || 0),
-        finalQaPass:receipt.final_qa_pass === true,
-        driveReadbackX2:receipt.drive_readback_x2 === true || receipt.local_mount_readback === true
+        // Legacy receipt flags are not independent final QA or provider readback evidence.
+        finalQaPass:false,
+        driveReadbackX2:false
       });
 
       if (!ingest || ingest.ok !== true) throw new Error('INGEST_FAILED:' + JSON.stringify(ingest || {}));
@@ -317,8 +318,9 @@ function ingestCentralSketchupLearningResult(payload) {
   const seeds = Array.isArray(bundle.seeds) ? bundle.seeds : [];
 
   const manifestQaPass = Boolean(receipt.ok === true && manifest.qa && manifest.qa.content_extracted === true);
-  const finalQaPass = Boolean(payload.finalQaPass === true);
-  const driveReadbackX2 = Boolean(payload.driveReadbackX2 === true);
+  // Promotion remains closed until the approved independent evidence consumer is implemented.
+  const finalQaPass = false;
+  const driveReadbackX2 = false;
 
   if (!skpFindInColumn_(manifestSheet, 1, payload.modelId)) {
     manifestSheet.appendRow([
@@ -421,7 +423,7 @@ function ingestCentralSketchupLearningResult(payload) {
       'ingestCentralSketchupLearningResult',
       CENTRAL_SKP_RUNNER_ID,
       manifestQaPass ? 'PASS' : 'FAIL',
-      receipt.ok === true ? 'ACK' : 'NO_ACK',
+      receipt.ok === true ? 'STAGE_ONLY_NO_FINAL_ACK' : 'NO_ACK',
       payload.inputHash || '',
       payload.outputHash || '',
       payload.manifestFileId || '',

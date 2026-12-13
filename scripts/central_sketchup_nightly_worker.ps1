@@ -175,32 +175,30 @@ foreach($item in $candidates){
    Write-RunLog ([ordered]@{event='FAIL';task=$taskId;path=$item.path;error=$_.Exception.Message})
    continue
  }
- $manifestName='SKP_MANIFEST_'+$taskId+'.json'
- $seedName='SKP_SEED_BUNDLE_'+$taskId+'.json'
- $templateName='SKP_TEMPLATE_PAYLOAD_'+$taskId+'.json'
- Copy-Item (Join-Path $outDir 'model_manifest.json') (Join-Path $NativeStage $manifestName) -Force
- Copy-Item (Join-Path $outDir 'seed_bundle.json') (Join-Path $SeedStage $seedName) -Force
- Copy-Item (Join-Path $outDir 'template_payload.json') (Join-Path $SeedStage $templateName) -Force
- $manifestHash=(Get-FileHash (Join-Path $outDir 'model_manifest.json') -Algorithm SHA256).Hash.ToLower()
- $seedHash=(Get-FileHash (Join-Path $outDir 'seed_bundle.json') -Algorithm SHA256).Hash.ToLower()
- $templateHash=(Get-FileHash (Join-Path $outDir 'template_payload.json') -Algorithm SHA256).Hash.ToLower()
+ # Native geometry is only a staging result, never final spatial/rights approval.
+ $manifestHash=(Get-FileHash -LiteralPath (Join-Path $outDir 'model_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+ $seedHash=(Get-FileHash -LiteralPath (Join-Path $outDir 'seed_bundle.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+ $templateHash=(Get-FileHash -LiteralPath (Join-Path $outDir 'template_payload.json') -Algorithm SHA256).Hash.ToLowerInvariant()
  $receipt=[ordered]@{
-   schema_version='SKP_LOCAL_RESULT_RECEIPT_V2_NATIVE';run_id=('SKP_NIGHT_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+$item.key);task_id=$taskId
-   file_id='LOCAL_PENDING_RESOLVE';source_file_name=$item.name;source_size=[int64]$item.bytes;source_modified=$item.modified;source_root_id=(Get-SourceRootId $item.path);source_path=$item.path
-   model_id=$seedReceipt.model_id;project_id='P06_HOMEDESIGN';canonical_group='NATIVE_SKETCHUP_NIGHT_CORPUS';version_role='AUTHORITATIVE_NATIVE_GEOMETRY'
-   skp_runtime='SketchUp 2022 22.0.354';exporter_version=$native.exporter_version;builder_version=$seedReceipt.builder_version
-   manifest_file_name=$manifestName;seed_bundle_file_name=$seedName;template_payload_file_name=$templateName
-   input_hash=$sourceSha;inventory_key=$item.key;world_dimension_qa=$seedReceipt.world_dimension_qa;manifest_hash=$manifestHash;seed_hash=$seedHash;template_hash=$templateHash
-   result_id=('RESULT_SKP_NIGHT_'+$manifestHash.Substring(0,16).ToUpper());ack_id=('ACK_SKP_NIGHT_'+$seedHash.Substring(0,16).ToUpper());retry_count=0
-   ok=$true;final_qa_pass=$true;drive_readback_x2=$false;local_mount_readback=$true;provider_readback_pending=$true
-   geometry_extracted=$true;dimensions_extracted=$true;seed_count=[int]$seedReceipt.seed_count;created_at=(Get-Date).ToString('o')
+   schema_version='SKP_LOCAL_QA_PENDING_V1';task_id=$taskId;attempt_id=$attemptId
+   model_id=$seedReceipt.model_id;source_path=$item.path;input_hash=$sourceSha;inventory_key=$item.key
+   builder_version=$seedReceipt.builder_version;world_dimension_qa=$seedReceipt.world_dimension_qa
+   manifest_hash=$manifestHash;seed_hash=$seedHash;template_hash=$templateHash
+   ok=$true;native_dimension_qa_pass=$true;final_qa_pass=$false;drive_readback_x2=$false
+   collision_qa='PENDING';rights_qa='PENDING';provider_readback_pending=$true
+   central_stage_written=$false;consumer_ack=$false;central_seed_promoted=0
+   status='NATIVE_DIMENSION_QA_PASS_FINAL_QA_PENDING';seed_count=[int]$seedReceipt.seed_count;created_at=(Get-Date).ToString('o')
  }
- $receiptName='SKP_RECEIPT_'+$taskId+'.json'
- $receiptPath=Join-Path $ReceiptStage $receiptName
- $receipt | ConvertTo-Json -Depth 8 | Set-Content -Path $receiptPath -Encoding UTF8
- if(!(Test-Path (Join-Path $NativeStage $manifestName)) -or !(Test-Path (Join-Path $SeedStage $seedName)) -or !(Test-Path $receiptPath)){throw 'LOCAL_DRIVE_STAGE_READBACK_FAIL'}
- Add-Content -Path $DoneFile -Value $item.key -Encoding ASCII
+ $receiptPath=Join-Path $outDir 'local_qa_pending_receipt.json'
+ $json=$receipt | ConvertTo-Json -Depth 12
+ $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+ $stream=[IO.File]::Open($receiptPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush()}finally{$stream.Dispose()}
+ $readback=Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+ if($readback.final_qa_pass -ne $false -or $readback.consumer_ack -ne $false -or $readback.seed_hash -ne $seedHash){throw 'LOCAL_PENDING_RECEIPT_READBACK_FAIL'}
  $processed++
- Write-RunLog ([ordered]@{event='PASS';task=$taskId;path=$item.path;modelId=$seedReceipt.model_id;seedCount=$seedReceipt.seed_count;geometryPass=$native.geometry_qa.pass;localDriveReadback=$true;providerReadback='PENDING_APPS_SCRIPT'})
+ Write-RunLog ([ordered]@{event='STAGED_QA_PENDING';task=$taskId;attempt=$attemptId;modelId=$seedReceipt.model_id;seedCount=$seedReceipt.seed_count;receiptPath=$receiptPath})
+ # Do not publish to watched receipt folders or mark completed until approved QA/consumer path exists.
+ break
 }
 Write-Output "NIGHT_SKP_RUN_COMPLETE processed=$processed remaining=$($candidates.Count-$processed)"

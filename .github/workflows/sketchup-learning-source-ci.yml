@@ -9,6 +9,7 @@ on:
       - 'python/central_skp_vff_geometry_crosscheck.py'
       - 'python/test_central_skp_dimension_regression.py'
       - 'scripts/central_sketchup_nightly_worker.ps1'
+      - 'scripts/test_central_skp_final_qa_gate.cjs'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -19,6 +20,7 @@ on:
       - 'python/central_skp_vff_geometry_crosscheck.py'
       - 'python/test_central_skp_dimension_regression.py'
       - 'scripts/central_sketchup_nightly_worker.ps1'
+      - 'scripts/test_central_skp_final_qa_gate.cjs'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -85,6 +87,9 @@ jobs:
           assert len(bundle['output_templates']) == 10
           print('PY_SMOKE_PASS', receipt['model_id'], receipt['seed_count'])
           PY
+
+      - name: Pending final QA promotion guard
+        run: node scripts/test_central_skp_final_qa_gate.cjs
 
       - name: Apps Script source contract
         shell: bash
