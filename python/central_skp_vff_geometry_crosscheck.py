@@ -269,11 +269,20 @@ def parse_model_dat(model_dat_path: Path, source_name: str = "") -> Dict[str, ob
                 mins[i] = min(mins[i], point[i])
                 maxs[i] = max(maxs[i], point[i])
 
-        def walk(branch: Mapping[str, object], matrix: Sequence[float], stack: Tuple[int, ...]) -> None:
+        occurrences = []
+        def walk(branch: Mapping[str, object], matrix: Sequence[float], stack: Tuple[int, ...], path=()):
             nonlocal recursion_guard_hits
+            lo = [math.inf]*3
+            hi = [-math.inf]*3
+            def include(p):
+                for i in range(3):
+                    lo[i] = min(lo[i],p[i])
+                    hi[i] = max(hi[i],p[i])
             for point in (branch.get("vertices") or {}).values():
-                add(_transform(point, matrix))
-            for instance in branch.get("instances") or []:
+                p = _transform(point, matrix)
+                add(p)
+                include(p)
+            for ix, instance in enumerate(branch.get("instances") or []):
                 rid_raw = instance.get("ref_idx")
                 if rid_raw is None:
                     continue
@@ -286,7 +295,14 @@ def parse_model_dat(model_dat_path: Path, source_name: str = "") -> Dict[str, ob
                 if not definition:
                     missing[rid] += 1
                     continue
-                walk(definition, _matmul(matrix, instance.get("matrix") or []), stack + (rid,))
+                child_path = path+(ix,)
+                low,high = walk(definition, _matmul(matrix, instance.get("matrix") or []), stack + (rid,), child_path)
+                if all(math.isfinite(x) for x in low+high):
+                    include(low)
+                    include(high)
+                    mm=lambda x:round(x*MM_PER_INCH,3)
+                    occurrences.append({"definition_id":rid,"name":definition["name"],"path":list(child_path),"bounds_mm":{"min":[mm(x) for x in low],"max":[mm(x) for x in high],"width":mm(high[0]-low[0]),"depth":mm(high[1]-low[1]),"height":mm(high[2]-low[2])}})
+            return lo,hi
 
         walk(root, IDENTITY_13, ())
         data.close()
@@ -341,6 +357,7 @@ def parse_model_dat(model_dat_path: Path, source_name: str = "") -> Dict[str, ob
         "missing_definition_refs": dict(missing),
         "recursive_guard_hits": recursion_guard_hits,
         "components": components,
+        "world_occurrences": sorted(occurrences,key=lambda x:x["path"]),
         "elapsed_sec": round(time.time() - started, 3),
     }
     canonical = dict(result)

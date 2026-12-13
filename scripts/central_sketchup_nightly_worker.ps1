@@ -135,14 +135,19 @@ foreach($item in $candidates){
  if(!$ForceTest -and (!(Test-NightWindow) -or (Get-IdleSeconds) -lt 900 -or (Test-HeavyWork))){break}
  if(!(Test-Path $item.path)){ Write-RunLog ([ordered]@{event='MISSING';key=$item.key;path=$item.path}); continue }
  $taskId='TASK_SKP_NIGHT_'+$item.key.ToUpper()
- $outDir=Join-Path $ExportRoot $taskId
- New-Item -ItemType Directory -Force -Path $outDir | Out-Null
- $startup=Join-Path $StateRoot ($taskId+'_startup.rb')
+ $attemptId=[Guid]::NewGuid().ToString('N')
+ $outDir=Join-Path (Join-Path $ExportRoot $taskId) $attemptId
+ if(Test-Path -LiteralPath $outDir){throw 'FRESH_ATTEMPT_COLLISION'}
+ New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+ $startup=Join-Path $StateRoot ($taskId+'_'+$attemptId+'_startup.rb')
  $outRuby=$outDir.Replace('\\','/').Replace("'","\\'")
  $expRuby=$Exporter.Replace('\\','/').Replace("'","\\'")
  @("require 'sketchup.rb'","require 'json'","require 'fileutils'","out='$outRuby'","FileUtils.mkdir_p(out)","File.write(File.join(out,'startup_loaded.txt'),'START '+Time.now.to_s)","require '$expRuby'","UI.start_timer(8.0,false){r=CentralSketchupLearning.export_current_model(out);File.open(File.join(out,'native_export_result.json'),'w:UTF-8'){|f|f.write(JSON.pretty_generate(r))}}") | Set-Content -Path $startup -Encoding UTF8
  Write-RunLog ([ordered]@{event='START';task=$taskId;path=$item.path;class=$item.class;bytes=$item.bytes})
+ $proc=$null
  try {
+   $sourceSha=(Get-FileHash -LiteralPath $item.path -Algorithm SHA256).Hash.ToLowerInvariant()
+   if((Get-Item -LiteralPath $item.path).Length -ne [int64]$item.bytes){throw 'SOURCE_SIZE_CHANGED'}
    $args=@("`"$($item.path)`"",'-RubyStartup',"`"$startup`"")
    $proc=Start-Process -FilePath $SketchupExe -ArgumentList $args -PassThru
    $readyUntil=(Get-Date).AddSeconds(90)
@@ -157,9 +162,13 @@ foreach($item in $candidates){
    if(!$nativeOk){ throw 'NATIVE_EXPORT_TIMEOUT' }
    $native=Get-Content -Raw $resultPath | ConvertFrom-Json
    if($native.ok -ne $true -or $native.geometry_qa.pass -ne $true){ throw ('NATIVE_GEOMETRY_QA_FAIL '+($native|ConvertTo-Json -Compress -Depth 6)) }
-   & python $Builder (Join-Path $outDir 'model_manifest.json') --out $outDir | Out-Null
+   if((Get-FileHash -LiteralPath $item.path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sourceSha){throw 'SOURCE_CHANGED_DURING_EXPORT'}
+   $nativeManifest=Join-Path $outDir 'model_manifest.json'
+   if(!(Test-Path -LiteralPath $nativeManifest)){throw 'FRESH_MANIFEST_MISSING'}
+   & python $Builder $nativeManifest --out $outDir --source-skp $item.path --source-sha256 $sourceSha | Out-Null
+   if($LASTEXITCODE -ne 0){throw 'SEED_BUILDER_EXIT_FAIL'}
    $seedReceipt=Get-Content -Raw (Join-Path $outDir 'seed_builder_receipt.json') | ConvertFrom-Json
-   if($seedReceipt.ok -ne $true){throw 'SEED_BUILDER_QA_FAIL'}
+   if($seedReceipt.ok -ne $true -or $seedReceipt.world_dimension_qa.status -ne 'VERIFIED_WORLD_AABB_ONLY' -or $seedReceipt.world_dimension_qa.source_sha256 -ne $sourceSha){throw 'SEED_BUILDER_WORLD_QA_FAIL'}
    if(!$proc.HasExited){ [void]$proc.CloseMainWindow(); Start-Sleep -Seconds 5; if(!$proc.HasExited){$proc.Kill()} }
  } catch {
    if($proc -and !$proc.HasExited){try{$proc.Kill()}catch{}}
@@ -181,7 +190,7 @@ foreach($item in $candidates){
    model_id=$seedReceipt.model_id;project_id='P06_HOMEDESIGN';canonical_group='NATIVE_SKETCHUP_NIGHT_CORPUS';version_role='AUTHORITATIVE_NATIVE_GEOMETRY'
    skp_runtime='SketchUp 2022 22.0.354';exporter_version=$native.exporter_version;builder_version=$seedReceipt.builder_version
    manifest_file_name=$manifestName;seed_bundle_file_name=$seedName;template_payload_file_name=$templateName
-   input_hash=$item.key.ToLower();manifest_hash=$manifestHash;seed_hash=$seedHash;template_hash=$templateHash
+   input_hash=$sourceSha;inventory_key=$item.key;world_dimension_qa=$seedReceipt.world_dimension_qa;manifest_hash=$manifestHash;seed_hash=$seedHash;template_hash=$templateHash
    result_id=('RESULT_SKP_NIGHT_'+$manifestHash.Substring(0,16).ToUpper());ack_id=('ACK_SKP_NIGHT_'+$seedHash.Substring(0,16).ToUpper());retry_count=0
    ok=$true;final_qa_pass=$true;drive_readback_x2=$false;local_mount_readback=$true;provider_readback_pending=$true
    geometry_extracted=$true;dimensions_extracted=$true;seed_count=[int]$seedReceipt.seed_count;created_at=(Get-Date).ToString('o')
