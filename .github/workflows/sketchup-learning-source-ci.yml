@@ -6,6 +6,8 @@ on:
     paths:
       - 'sketchup/**'
       - 'python/central_skp_seed_builder.py'
+      - 'python/central_skp_vff_geometry_crosscheck.py'
+      - 'python/test_central_skp_dimension_regression.py'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -13,6 +15,8 @@ on:
     paths:
       - 'sketchup/**'
       - 'python/central_skp_seed_builder.py'
+      - 'python/central_skp_vff_geometry_crosscheck.py'
+      - 'python/test_central_skp_dimension_regression.py'
       - 'apps-script/Central_SketchUp_Learning_Orchestrator_20260903.gs'
       - 'apps-script/ContentOS_Unified_Scheduler.gs'
       - '.github/workflows/sketchup-learning-source-ci.yml'
@@ -31,7 +35,10 @@ jobs:
         run: ruby -c sketchup/ruby/central_skp_manifest_exporter.rb
 
       - name: Python syntax check
-        run: python -m py_compile python/central_skp_seed_builder.py
+        run: python -m py_compile python/central_skp_seed_builder.py python/central_skp_vff_geometry_crosscheck.py
+
+      - name: Python dimension and count regression
+        run: python python/test_central_skp_dimension_regression.py
 
       - name: Python deterministic smoke test
         shell: bash

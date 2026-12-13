@@ -51,7 +51,7 @@ from typing import Dict, Iterable, Iterator, List, Mapping, MutableMapping, Opti
 SCHEMA_VERSION = "SKP_EXACT_GEOMETRY_CROSSCHECK_V1"
 METHOD = "VFF_TLV_DOCUMENTED_TAGS+FULL_WORLD_INSTANCE_TRAVERSAL"
 MM_PER_INCH = 25.4
-IDENTITY_13 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+IDENTITY_13 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
 def _u32(data: mmap.mmap, offset: int) -> int:
